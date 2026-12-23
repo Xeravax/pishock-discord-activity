@@ -1,542 +1,362 @@
+<div align="center">
+
+<img src="src/client/assets/pishock-mark.png" width="72" alt="">
+
 # PiShock Discord Activity
 
-A production-ready Discord Activity that enables consensual control of PiShock electrical devices in a multiplayer Discord environment. The UI mirrors the official pishock.com control page. Each Discord user links their own PiShock account through PiShock’s login relay; the browser never receives the PiShock session token.
+**Consensual, multiplayer control of PiShock devices, inside a Discord voice channel or DM.**
 
----
+The remote works like the one on pishock.com. Everyone links their own PiShock account,<br>
+and the person wearing the device decides who can do what.
 
-## ⚠️ **CRITICAL SAFETY WARNING** ⚠️
+[![Tests](https://github.com/Xeravax/pishock-discord-activity/actions/workflows/test.yml/badge.svg?branch=release)](https://github.com/Xeravax/pishock-discord-activity/actions/workflows/test.yml)
+[![Docker image](https://github.com/Xeravax/pishock-discord-activity/actions/workflows/docker-publish.yml/badge.svg)](https://github.com/Xeravax/pishock-discord-activity/pkgs/container/pishock-discord-activity)
 
-**This application controls electrical shock devices that can cause physical harm, injury, or death if misused.**
+[Safety](#safety) | [Using it](#using-it) | [Self-hosting](#self-hosting) | [Configuration](#configuration) | [Development](#development) | [Troubleshooting](#troubleshooting) | [Discord](https://discord.gg/M6XjdQmb3E)
 
-- **Age Requirement**: You must be 18+ to use this application
-- **Explicit Consent**: Only use with explicit, informed consent from all participants
-- **Safety First**: Always start with lowest intensity settings and establish safe words
-- **Legal Compliance**: Ensure compliance with all local laws and regulations
-- **Personal Responsibility**: Users assume all risks and responsibility for safe use
+<img src="docs/images/controller.png" width="860" alt="The controller: a list of friends in the activity, shock and vibrate panels with intensity sliders, and duration, warning, beep and hold buttons">
 
-By using this application, you acknowledge that you have read, understood, and agree to be bound by the [Terms of Service](src/client/components/TermsOfService.tsx) and [Privacy Policy](src/client/components/PrivacyPolicy.tsx).
+</div>
 
----
+> [!CAUTION]
+> **This application controls electrical shock devices that can cause physical harm, injury, or death if misused.**
+>
+> - You must be 18 or older.
+> - Only use it with explicit, informed consent from everyone involved.
+> - Start at the lowest intensity, and agree on a safe word and an emergency procedure first.
+> - Never use it on anyone with a medical condition or an implanted device that makes shocks unsafe. Avoid sensitive body areas and follow PiShock's safety guidelines.
+> - Follow your local laws. You are responsible for safe use.
+>
+> Using the app means accepting the [Terms of Service](src/client/components/TermsOfService.tsx) and [Privacy Policy](src/client/components/PrivacyPolicy.tsx).
 
-## Table of Contents
+## What it does
 
-- [Features Overview](#features-overview)
-- [Architecture Overview](#architecture-overview)
-- [Complete Setup Guide](#complete-setup-guide)
-- [User Guide](#user-guide)
-- [Development](#development)
-- [API Reference](#api-reference)
-- [Data Storage](#data-storage)
-- [Safety & Security Features](#safety--security-features)
-- [Troubleshooting](#troubleshooting)
-- [Contributing](#contributing)
-- [Legal & Compliance](#legal--compliance)
-- [Support & Resources](#support--resources)
-- [Quick Start Checklist](#quick-start-checklist)
+- Shock, vibrate and beep, with duration presets and random intensity
+- Press and hold for continuous operation, if the wearer allows it
+- Several shockers at once, each with its own settings
+- A command queue, with priority for favorites
+- Roulette, spun by one person or by a room vote the wearer can veto
+- PiShock share codes, created and redeemed in the app
+- A command log, and animated share cards for Discord
+- A recap of every session, optionally sent as a DM
 
----
+## Safety
 
-## Features Overview
+Limits are checked on the server, whatever a client sends. A command for someone else's device goes through these checks in order, and is refused at the first one it fails:
 
-### Core Functionality
-- **Discord Integration**: Native Discord Activity running in voice channels or DMs
-- **Official-style Controller**: Shock, vibrate, beep, duration presets, intensity rails, TAP / Use Mode (press-and-hold)
-- **Multiplayer Support**: Own hubs plus Discord participants who share devices into the activity
-- **Real-time Updates**: WebSocket live panel updates for shares, settings, and E-STOP
-- **PiShock Login Relay**: Users authenticate with PiShock; the server stores an encrypted session token (never sent to the browser)
-- **Shares & Links**: Redeem website share codes, create codes, manage pause state
-- **Announcements**: Live PiShock announcement banner when available
-
-### Safety & Security Features
-- **Dual Limits**: PiShock device max (hard ceiling) plus separate Discord Activity Limits per shocker
-- **Activity Logging**: Commands logged for transparency and accountability
-- **Consent Gate**: Safety warnings and acknowledgment required before use
-- **Ban System**: Block specific Discord users from controlling your devices
-- **Global bans (admins)**: App-wide ban with a documented reason; banned users see a dedicated screen
-- **Owner E-STOP**: Latched emergency stop per shocker; blocks all commands until released
-- **Encrypted Credentials**: PiShock tokens encrypted at rest with AES-256-GCM
-- **Instance Verification**: Optional Discord Activity Instance checks via bot token
-- **Proxy Auth**: Optional Discord proxy signature validation for participant routes
-
-### Technical Features
-- **Self-hosted Docker stack**: Combined Fastify API + React UI, Postgres for persistence
-- **GHCR images**: Production `v*` / `latest` from GitHub Releases (every `release` push); `develop` keeps branch builds
-- **Responsive Design**: Works across desktop, mobile, and Discord’s embedded layout
-- **Error Handling**: User-visible errors with graceful failure for broker/API issues
-
----
-
-## Architecture Overview
-
-```
-Discord Client → Discord Activity (iframe)
-                     ↓
-              Fastify app (UI + API)
-                     ↓
-         ┌───────────┴───────────┐
-         ↓                       ↓
-   PostgreSQL              PiShock broker / API
-   (users, sessions,       (devices, operate,
-    shares, bans, logs)     login relay)
+```mermaid
+flowchart LR
+    A["<b>People</b><br>consent, bans,<br>both in this activity"] --> B["<b>Device</b><br>shared, not paused,<br>E-STOP released"]
+    B --> C["<b>Limits</b><br>action, intensity,<br>duration, warning"]
+    C --> D["<b>Wearer's rules</b><br>favorites, cooldown,<br>budget, approval"]
+    D --> E["<b>Right before sending</b><br>E-STOP, pauses and<br>limits again"]
+    E --> F([Shocker])
 ```
 
-### Technology Stack
-- **Frontend**: React 18, TypeScript, Vite, Discord Embedded App SDK
-- **Backend**: Node.js, Fastify, WebSockets (`ws`)
-- **Database**: PostgreSQL 16 + Prisma
-- **Device API**: PiShock broker / website APIs (session-based, not the legacy v0 key API)
-- **Deployment**: Docker Compose (local build or GHCR image)
-
-### Project Structure
-```
-pishock-activity/
-├── src/
-│   ├── client/                 # React Discord Activity UI
-│   │   ├── components/         # Controller, settings, safety, shares, logs
-│   │   ├── App.tsx             # Main activity shell
-│   │   ├── DemoApp.tsx         # Local demo without Discord
-│   │   └── discord.ts          # Embedded SDK bootstrap
-│   ├── server/                 # Fastify API
-│   │   ├── routes/             # auth, control, shares, participants, …
-│   │   ├── pishock/            # Broker client, login relay, crypto session
-│   │   ├── realtime.ts         # Activity WebSocket hub
-│   │   └── index.ts            # Server entry
-│   └── shared/                 # Shared constants
-├── prisma/                     # Schema + migrations
-├── public/                     # Static fonts / assets
-├── scripts/                    # Broker probe helpers
-├── Dockerfile                  # Multi-stage UI+API image
-├── docker-compose.yml          # Local build + Postgres
-├── docker-compose.ghcr.yml     # Run published GHCR image + Postgres
-├── .env.example                # Runtime env template
-└── package.json
-```
-
----
-
-## Complete Setup Guide
-
-### Prerequisites
-
-#### Required Accounts & Services
-1. **Discord Developer Account** — [Discord Developer Portal](https://discord.com/developers/applications)
-2. **PiShock Account** — [PiShock Website](https://pishock.com) (each end user links their own account)
-3. **Docker** — Docker Engine + Compose (for production-style hosting)
-4. **Node.js 22.22.2+, 24.15.0+ or 26+** — optional, for local development without Docker
-5. **HTTPS reverse proxy** — Discord Activities require a public HTTPS URL
-
-#### Required Knowledge
-- Basic Discord Applications / Activities configuration
-- Environment variables and Docker Compose
-- Safety implications of electrical shock devices
-
----
-
-## Step-by-Step Setup Instructions
-
-### Step 1: Discord Application Setup
-
-#### 1.1 Create Discord Application
-1. Go to [Discord Developer Portal](https://discord.com/developers/applications)
-2. Click **New Application** and name it (e.g. “PiShock Controller”)
-3. **Save your Application ID** — this is `DISCORD_CLIENT_ID`
-
-#### 1.2 Configure OAuth2
-1. Open **OAuth2 → General**
-2. Copy the **Client Secret** — this is `DISCORD_CLIENT_SECRET`
-3. Add redirect / mapping URLs for your public host as required by Discord Activities (typically your activity origin served over HTTPS)
-4. Ensure scopes needed for Activities / identify are available for your app
-
-#### 1.3 Create and Configure Discord Bot
-1. Open the **Bot** section and create a bot if needed
-2. **Copy the Bot Token** — this is `DISCORD_BOT_TOKEN` (used for Activity Instance verification)
-3. Enable privileged intents only if your Discord app configuration requires them for your deployment
-
-#### 1.4 Configure Discord Activity
-1. Open **Activities** for the application
-2. Set the **Activity URL** to your public HTTPS origin, e.g. `https://activity.example.com`
-3. Set age rating to **18+** (required)
-4. For Discord’s embedded proxy, map `/` (and API paths as needed) to your host so `.proxy` requests reach the Fastify app
-
----
-
-### Step 2: Repository / Image Setup
-
-#### Option A — Build locally with Compose
-```bash
-git clone <your-repo-url>
-cd pishock-activity
-cp .env.example .env
-# fill DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, TOKEN_KEY, PUBLIC_URL, …
-docker compose up --build -d
-```
-
-`DISCORD_CLIENT_ID` is passed into the image build as `VITE_DISCORD_CLIENT_ID` so the Embedded SDK gets a real client id (missing this causes Discord `Invalid Origin` / dummy-client failures).
-
-#### Option B — Run the published GHCR image
-```bash
-cp .env.example .env
-# fill the same variables; optionally set PISHOCK_IMAGE=ghcr.io/<owner>/<repo>:latest
-docker compose -f docker-compose.ghcr.yml --env-file .env up -d
-```
-
-Every push to `release` runs `.github/workflows/create-release.yml` (semver bump via `#major` / `#minor` / `#patch` in the commit message, default patch). That workflow writes `CHANGELOG.md` + `release-notes.json`, creates a GitHub Release + `v*` tag, then triggers `.github/workflows/docker-publish.yml` so the image is labeled with the clean version and `latest`. Click the in-app version badge to open **Latest version** with that release’s changelog. Branch builds still publish for `develop` (no release notes). For CI builds, set a GitHub Actions **variable** `DISCORD_CLIENT_ID` so the UI is baked with the correct client id.
-
----
-
-### Step 3: Environment Configuration
-
-Copy [`.env.example`](.env.example) → `.env` and set:
-
-| Variable | Required | Purpose |
-|----------|----------|---------|
-| `DATABASE_URL` | ✅ | Postgres connection string (Compose default talks to the `db` service) |
-| `DISCORD_CLIENT_ID` | ✅ | Discord Application ID (also baked into the UI build) |
-| `DISCORD_CLIENT_SECRET` | ✅ | Discord OAuth2 client secret |
-| `DISCORD_BOT_TOKEN` | Recommended | Activity Instance verification |
-| `DISCORD_PUBLIC_KEY` | Optional | Application public key (hex) for proxy signature checks |
-| `REQUIRE_DISCORD_PROXY_AUTH` | Optional | Set `1` to require proxy signatures on `/api/participants/*` |
-| `TOKEN_KEY` | ✅ | 32-byte key for AES-256-GCM (64 hex chars, or any string hashed to SHA-256) |
-| `PUBLIC_URL` | ✅ | Public HTTPS URL Discord points at |
-| `PORT` | Optional | Host port mapped to the app (default `3000`) |
-| `ADMIN_DISCORD_USER_IDS` | Optional | Comma-separated admin Discord ids (admin bypass; always logged and notified) |
-| `DISCORD_COMMUNITY_GUILD_ID` | Optional | Guild users can join for recap DMs (default set; `off` disables). Bot needs Create Invite there |
-| `DISCORD_COMMUNITY_INVITE_URL` | Optional | Invite link shown when the OAuth join is declined |
-| `PISHOCK_IMAGE` | Optional | Override GHCR image when using `docker-compose.ghcr.yml` |
-
-**Security notes**
-- Never commit real `.env` values
-- `TOKEN_KEY` protects PiShock session tokens at rest — treat it like a master secret
-- Only `DISCORD_CLIENT_ID` is intentionally exposed to the frontend build (`VITE_DISCORD_CLIENT_ID`)
-
----
-
-### Step 4: Reverse Proxy & Discord Finalization
-
-1. Terminate TLS in front of the Compose `PORT` (e.g. Caddy, nginx, Traefik)
-2. Set `PUBLIC_URL` to that HTTPS origin
-3. Update the Discord Activity URL to the same origin
-4. Launch the activity from a Discord voice channel / DM and confirm auth + PiShock link work
-
----
-
-## User Guide
-
-### For End Users
-
-#### Initial Setup
-1. **Join the Activity** in a Discord voice channel or DM
-2. **Accept safety / consent** screens ([`SafetyWarning.tsx`](src/client/components/SafetyWarning.tsx), [`ConsentGate.tsx`](src/client/components/ConsentGate.tsx))
-3. **Link PiShock**: start the login relay, complete PiShock login, confirm the account on the activity
-4. **Make devices available**: choose which shockers are shared into Discord and set Activity Limits
-5. Optional: redeem / create website share codes under Shares & links
-
-#### Using the Controller
-1. Select a hub / shocker on the official-style remote
-2. Set intensity and duration (presets, ±1, optional random range for shock)
-3. **Operate** for one-shot commands; enable **TAP / Use Mode** for press-and-hold continuous operate (requires hold permission)
-4. **SO** (cog) opens Activity Limits / settings for the active shocker
-5. Owners can latch **E-STOP** on a shocker to block all commands until released
-6. Monitor the command log for accountability
-
-#### Safety Features for Users
-- Per-shocker Activity Limits (must stay at or below the PiShock device max)
-- Public-facing command logging in the activity
-- Ban unwanted Discord users from controlling your devices
-- Owner emergency stop latch
-- Safety notice / reminders in the UI
-
-### Admin panel
-Admins listed in `ADMIN_DISCORD_USER_IDS` get an **Admin panel** entry in the in-app Menu. Every call is re-checked on the server (non-admins get a plain 404). The panel covers:
-
-- **Overview** — live sockets/users, command counts, active bans, E-STOPs, version/uptime
-- **People** — search by name or Discord id; open a privacy-safe profile (counts and on/off flags only — no PiShock keys, share codes, device names, or who shocked whom). Profile views are written to the admin audit log
-- **Bans** — ban or lift with a required reason the user will see; optional length (1 day … permanent). On ban: their shares are paused, their queue is cleared, and their live sockets are closed
-- **Audit log** — recent admin actions
-- **Notice** — short app-wide banner shown to everyone (info or warning; optional auto-hide)
-
-#### Global bans
-A globally banned account cannot use the activity: the auth hook refuses every API path except `/api/me` (returns the ban) and their GDPR/AVG data rights (`/api/me/data`, export, deletion). Operate, shares, roulette, and realtime sockets are blocked. The client shows a full-screen **You have been banned** UI with the reason, length, reference id, appeal link (`DISCORD_COMMUNITY_INVITE_URL`), and a My data button. Lifting a ban keeps their shares paused until they turn them back on.
-
----
-
-## Development
-
-### Local Development
-```bash
-cp .env.example .env
-# point DATABASE_URL at a local Postgres, fill Discord + TOKEN_KEY + PUBLIC_URL
-
-npm install
-npx prisma migrate deploy
-npm run dev          # Fastify API (tsx watch)
-npm run dev:client   # Vite UI (separate terminal)
-```
-
-`DemoApp` can be used to exercise UI flows without a full Discord embed.
-
-### Available Scripts
-
-| Script | Description |
-|--------|-------------|
-| `npm run dev` | API server with hot reload |
-| `npm run dev:client` | Vite frontend |
-| `npm run build` | Prisma generate + Vite build + server compile |
-| `npm start` | Run compiled `dist/server.js` |
-| `npm test` | Safety-gate, validation and invariant tests (`node --test`) |
-| `npm run lint` | Type-aware lint (oxlint + tsgolint; works with TypeScript 7) |
-| `npm run typecheck` | TypeScript checks (server + client) |
-| `npm run format` / `format:check` | Prettier (not enforced yet — the codebase predates it) |
-| `npm run hooks:install` | Opt-in pre-commit hook (typecheck + lint) |
-| `npm run prisma:generate` | Generate Prisma client |
-| `npm run prisma:migrate` | Apply migrations (`prisma migrate deploy`) |
-
-### Environment Variables Reference
-
-| Variable | Type | Required | Description |
-|----------|------|----------|-------------|
-| `DATABASE_URL` | Runtime | Yes | Postgres URL for Prisma |
-| `DISCORD_CLIENT_ID` | Runtime + build | Yes | Discord Application ID |
-| `DISCORD_CLIENT_SECRET` | Runtime | Yes | Discord OAuth2 client secret |
-| `DISCORD_BOT_TOKEN` | Runtime | Recommended | Activity Instance API |
-| `DISCORD_PUBLIC_KEY` | Runtime | Optional | Proxy signature verification |
-| `REQUIRE_DISCORD_PROXY_AUTH` | Runtime | Optional | `1` to enforce proxy auth |
-| `TOKEN_KEY` | Runtime | Yes | AES-256-GCM key material |
-| `PUBLIC_URL` | Runtime | Yes | Public activity origin |
-| `PORT` | Runtime | No | Listen / host port (default 3000) |
-| `ADMIN_DISCORD_USER_IDS` | Runtime | No | Admin bypass ids; exceeding limits needs the wearer's consent |
-| `DISCORD_COMMUNITY_GUILD_ID` | Runtime | No | Community guild for recap DMs (`off` disables) |
-| `DISCORD_COMMUNITY_INVITE_URL` | Runtime | No | Fallback invite link |
-| `TRUST_PROXY` | Runtime | Optional | `1` behind a reverse proxy so rate limits see real client IPs |
-| `RATE_LIMIT_MAX` | Runtime | Optional | API requests/minute per caller (default 600) |
-| `CSP_ENFORCE` | Runtime | Optional | `1` to enforce the Content-Security-Policy (default: report-only) |
-| `VITE_DISCORD_CLIENT_ID` | Build | Yes* | Usually set from `DISCORD_CLIENT_ID` during Docker/CI build |
-
-\*Required for a working Discord embed; without it the client falls back to a dummy id and Discord rejects the origin.
-
----
-
-## API Reference
-
-Unauthenticated:
-- `GET /api/health` — liveness
-- `GET /api/announcements` — PiShock announcements proxy
-
-Discord-authenticated (Bearer / activity token):
-- `POST /api/auth/discord` — exchange / establish session
-- `GET /api/me` — current user + link state
-- `POST /api/consent` — record consent
-
-PiShock session (server-side token; never returned to browser):
-- `POST /api/pishock/login/start`
-- `GET /api/pishock/login/status`
-- `POST /api/pishock/login/confirm`
-- `POST /api/pishock/login/cancel`
-- `DELETE /api/pishock/session`
-
-Devices & control:
-- `GET /api/devices`
-- `POST /api/operate`
-- `PUT /api/emergency-stop`
-- `POST /api/pause`
-- `GET /api/broker/status`
-- `GET /api/logs`
-
-Shares / website links:
-- `GET|POST /api/links`
-- `DELETE /api/links/:linkId`
-- `POST|PUT /api/shares`
-- `DELETE /api/shares/:shareId`
-
-Activity availability & limits:
-- `GET|PUT /api/activity/share`
-- `GET|PUT /api/activity/settings`
-
-Multiplayer participants:
-- `POST /api/participants/status`
-- `POST /api/participants/:targetDiscordUserId/operate`
-
-Realtime:
-- WebSocket upgrade for live panel / share / E-STOP events (see [`src/server/realtime.ts`](src/server/realtime.ts))
-
----
-
-## Data Storage
-
-Postgres via Prisma ([`prisma/schema.prisma`](prisma/schema.prisma)):
-
-| Model | Purpose |
-|-------|---------|
-| `DiscordUser` | Profile, consent, personal activity caps, E-STOP shocker ids |
-| `PiShockSession` | Encrypted PiShock session token (AES-256-GCM) |
-| `ActivityShare` | Devices shared into Discord + dual limits / capability flags |
-| `ActivityBan` | Owner → banned Discord user |
-| `CommandLog` | Operate history for accountability |
-
-Compose defaults create a local volume for Postgres (`pishock_pgdata`). Production deploys should back up that volume (or use managed Postgres via `DATABASE_URL`).
-
----
-
-## Safety & Security Features
-
-### Built-in Safety Mechanisms
-- Consent / safety acknowledgment before control ([`ConsentGate.tsx`](src/client/components/ConsentGate.tsx))
-- Dual intensity/duration ceilings (device max + Activity Limits)
-- Owner E-STOP latch per shocker
-- Ban list for Discord users
-- Command logging
-- TAP continuous hold only when the share/device allows hold
-
-### Restarts & safety (single instance only)
-The server keeps short-lived control state in memory, so **run exactly one instance**
-(a second replica would not see the first one's rate limits, holds, or queue timers).
+If the wearer uses the queue, the command waits there before the last check. Admins can skip some of the wearer's rules, see [Admins and app-wide bans](#using-it).
+
+The effective limit is the strictest of the PiShock device maximum, the limits on that share, the wearer's personal limits and any limits set for that specific person. Each user can send at most 30 commands a minute.
+
+### What the wearer controls
+
+| Tool | What it does |
+| --- | --- |
+| E-STOP | Blocks all commands to a shocker until its owner releases it. Survives restarts |
+| Activity Limits | Minimum and maximum intensity and duration, separately for shock, vibrate and beep |
+| Required warning | Forces a vibration before every shock |
+| Escalation cap | Limits how much stronger a shock can be than the previous one |
+| Favorites only | Only people you starred can control you |
+| Approve each command | Nothing runs until you accept it |
+| Cooldowns | Minimum gap per sender, or between any two commands |
+| Shock budget | Caps the number of shocks or total shock time, per session, per day or until you reset it |
+| Check-ins | Asks "Still OK?" at an interval. A missed answer pauses all your shares and clears your queue |
+| Per-person limits | Lower limits for specific people |
+| Block | Stops one Discord user from controlling you |
+| Log privacy | Decides who sees hits on you, and how much detail |
+
+Favorites only, approvals, cooldowns, budgets, check-ins, per-person limits and roulette are off until the wearer turns them on.
+
+<table>
+<tr>
+<th>Safety tools</th>
+<th>Roulette</th>
+</tr>
+<tr>
+<td><img src="docs/images/safety-tools.png" alt="The Extra features dialog, listing favorites only, approve each command, cooldowns, shock budget, check-ins, per-person limits and roulette"></td>
+<td><img src="docs/images/roulette.png" alt="The roulette dialog, with a choice of actions and the options Spin now and Room vote"></td>
+</tr>
+</table>
+
+### Restarts & safety
+
+Run **exactly one instance**. Rate limits, holds and queue timers live in memory, so a second replica would not see them.
 
 | State | Where it lives | On restart |
 | --- | --- | --- |
-| E-STOP latches | Postgres (`emergencyStopShockerIds`) | **Preserved** — commands stay blocked |
-| Activity limits, bans, shares, queue settings | Postgres | Preserved |
-| Pending hold waiting out its warning | memory | Dropped — the hold never starts (fails safe) |
-| Hold auto-end timers | memory | On graceful shutdown (SIGTERM, e.g. `docker stop`/deploys) every active hold is **ended before exit**. A hard crash (SIGKILL/OOM) cannot do this, so the device's own PiShock duration limit is the last line of defense |
-| Operate rate-limit window, pending PiShock login/confirm | memory | Reset — users retry |
+| E-STOP latches | Postgres | Kept, commands stay blocked |
+| Limits, bans, shares, queue settings | Postgres | Kept |
+| Holds waiting for their warning | Memory | Dropped, the hold never starts |
+| Active holds | Memory | Ended before a graceful exit (SIGTERM, such as `docker stop` or a deploy) |
+| Rate limits, unfinished PiShock logins | Memory | Reset, users try again |
 
-### Data Protection
-- PiShock session tokens encrypted at rest (`TOKEN_KEY` → AES-256-GCM)
-- Browser never receives the PiShock token
-- Discord OAuth / activity auth required for control routes
-- Optional Discord proxy signature enforcement for participant APIs
-- Privacy Policy: [`PrivacyPolicy.tsx`](src/client/components/PrivacyPolicy.tsx)
+> [!WARNING]
+> A hard kill (SIGKILL or running out of memory) gives the server no chance to end a hold. The device's own PiShock duration limit is then the last line of defense, so keep it low.
 
----
+### Accounts and data
+
+- PiShock API keys are stored encrypted with AES-256-GCM. A key created during linking is shown to its owner once, and the PiShock login token never reaches the browser.
+- People can export their data, choose how long their logs are kept, and delete or anonymise their account. Deletion runs after 7 days and can be cancelled until then.
+
+## Using it
+
+1. Start the activity in a voice channel or DM and accept the safety and consent screens.
+2. Link PiShock by logging in through PiShock and confirming the account, or enter a username and API key.
+3. Choose which shockers to share and set your Activity Limits.
+4. Pick a shocker, set intensity and duration, and press **Operate**. **Use Mode** switches to press and hold.
+
+**SO** opens the settings of the selected shocker. The rest is under **Menu**.
+
+<details>
+<summary><b>Admins and app-wide bans</b></summary>
+
+<br>
+
+Discord users listed in `ADMIN_DISCORD_USER_IDS` get an **Admin panel** in the menu. The server checks every admin call, and everyone else gets a 404.
+
+| Tab | What it is for |
+| --- | --- |
+| Overview | Live users, command counts, bans, E-STOPs, version and uptime |
+| People | Search by name or Discord ID. Profiles show only counts and on/off flags, never keys, share codes, device names or who shocked whom |
+| Bans | Ban or lift with a required reason, for one day up to permanently |
+| Audit log | Recent admin actions, including profile views |
+| Notice | A short banner shown to everyone |
+
+A ban pauses the person's shares, clears their queue and closes their connections. They see the reason, the length, a reference ID and an appeal link, and can still export or delete their data. Lifting a ban leaves their shares paused until they turn them back on.
+
+**Admin bypass** can skip favorites only, cooldowns, budgets, approvals and the queue. Going above a wearer's limits also needs that wearer's consent, given in three separate steps. E-STOP, consent, blocks, pauses, disabled actions, required warnings and the PiShock device maximum can never be bypassed. Every bypass is logged and the wearer is notified.
+
+</details>
+
+## Self-hosting
+
+You need Docker with Compose, a [Discord application](https://discord.com/developers/applications), and a public HTTPS address with a reverse proxy such as Caddy, nginx or Traefik.
+
+### 1. Set up the Discord application
+
+1. Create an application. Its Application ID is `DISCORD_CLIENT_ID`.
+2. Under **OAuth2**, copy the client secret to `DISCORD_CLIENT_SECRET`, and add the redirect your activity needs.
+3. Under **Bot**, copy the token to `DISCORD_BOT_TOKEN`.
+4. Copy the application's public key to `DISCORD_PUBLIC_KEY`.
+5. Enable **Activities**, map `/` to your public host, and set the age rating to 18+.
+
+### 2. Configure and start
+
+```bash
+git clone https://github.com/Xeravax/pishock-discord-activity.git
+cd pishock-discord-activity
+cp .env.example .env
+```
+
+Generate a value for `TOKEN_KEY`:
+
+```bash
+openssl rand -hex 32
+```
+
+Fill in `.env` (see [Configuration](#configuration)), then build and start:
+
+```bash
+docker compose up --build -d
+```
+
+Migrations run on every start.
+
+### 3. Connect it
+
+Point your reverse proxy at the host port (`PORT`, 3000 by default), including WebSocket upgrades. Set `PUBLIC_URL` to the HTTPS address and `TRUST_PROXY=1`, and check that it answers:
+
+```bash
+curl -sS https://activity.example.com/api/health
+```
+
+Launch the activity from Discord, link an account, and test E-STOP and your limits before anyone uses a device.
+
+> [!IMPORTANT]
+> Back up both the database and `TOKEN_KEY`. Without the key, stored PiShock keys cannot be decrypted and everyone has to link again.
+
+<details>
+<summary><b>Using the published image</b></summary>
+
+<br>
+
+The Discord client ID is baked into the UI at build time. The image on GHCR contains the ID of this project's own Discord application, so **it does not work with yours**. Build locally as above, or fork the repository, set the Actions variable `DISCORD_CLIENT_ID`, and let the workflow publish your own image.
+
+Set the image in `.env`:
+
+```ini
+PISHOCK_IMAGE=ghcr.io/<owner>/<repo>:latest
+```
+
+```bash
+docker compose -f docker-compose.ghcr.yml --env-file .env up -d
+```
+
+Tags are `latest`, a version without the `v` (`2.6.0`, `2.6`), or `develop`. This Compose file uses `develop` when `PISHOCK_IMAGE` is not set, and keeps its data in `./data`.
+
+</details>
+
+## Configuration
+
+The server does not start while a required variable is empty. [`.env.example`](.env.example) has comments for each one.
+
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | Postgres connection string. The example value matches the Compose database |
+| `DISCORD_CLIENT_ID` | Yes | Application ID, also baked into the UI build |
+| `DISCORD_CLIENT_SECRET` | Yes | OAuth2 client secret |
+| `TOKEN_KEY` | Yes | 32-byte key for encrypting PiShock keys, as hex or base64 |
+| `PUBLIC_URL` | Yes | Public HTTPS address of the activity |
+| `DISCORD_BOT_TOKEN` | For multiplayer | Verifies who is in the activity. Without it, nobody can control someone else's device |
+| `DISCORD_PUBLIC_KEY` | With proxy auth | Verifies Discord proxy signatures |
+| `REQUIRE_DISCORD_PROXY_AUTH` | No | `1` requires signatures on `/api/participants/*`. On in production unless set to `0`, which `.env.example` does |
+| `PORT` | No | Host port, default `3000` |
+| `TRUST_PROXY` | No | `1` behind a reverse proxy, so rate limits see real client addresses. Leave unset otherwise |
+| `RATE_LIMIT_MAX` | No | API requests per minute per caller, default `600` |
+| `CSP_ENFORCE` | No | `1` enforces the Content Security Policy, which only reports by default |
+| `ADMIN_DISCORD_USER_IDS` | No | Comma-separated Discord IDs of admins |
+| `DISCORD_COMMUNITY_GUILD_ID` | No | Server people can join so the bot can send recap DMs. The bot needs Create Invite there |
+| `DISCORD_COMMUNITY_INVITE_URL` | No | Invite link for that server, also used for ban appeals |
+| `DATA_DIR` | No | Cache for PiShock profile images, default `./data` |
+| `PISHOCK_IMAGE` | No | Image used by `docker-compose.ghcr.yml` |
+
+> [!NOTE]
+> The two `DISCORD_COMMUNITY_*` variables default to this project's own server. When you host your own copy, set them to yours or to `off`.
+
+## Development
+
+You need Node.js 22.22.2+, 24.15+ or 26+, and a Postgres database.
+
+```bash
+npm install
+cp .env.example .env
+```
+
+Fill in `.env` and point `DATABASE_URL` at your local Postgres. The dev server does not read `.env` by itself, so export it first:
+
+```bash
+set -a && . ./.env && set +a && npx prisma migrate deploy && npm run dev
+```
+
+Start the UI in a second terminal:
+
+```bash
+npm run dev:client
+```
+
+To work on the UI without Discord or a device, open `http://localhost:5173/?demo`. It uses mock data and never sends commands. The API still has to be running, or a reconnect screen covers the page.
+
+| Command | What it does |
+| --- | --- |
+| `npm test` | Server tests: safety gates, validation, route invariants |
+| `npm run test:client` | Client tests with Vitest |
+| `npm run lint` | Type-aware oxlint |
+| `npm run typecheck` | TypeScript, server and client |
+| `npm run build` | Production build |
+| `npm start` | Runs the production build |
+| `npm run hooks:install` | Optional pre-commit hook |
+
+<details>
+<summary><b>Project layout</b></summary>
+
+<br>
+
+Fastify 5 and `ws` on the server, React 19 and Vite for the UI, Postgres 16 through Prisma 7, TypeScript throughout. One container serves both the API and the UI.
+
+```
+src/client/            React UI
+  app/                 tested logic behind App.tsx
+  components/          controller, settings, safety, logs, admin panel
+  DemoApp.tsx          the ?demo page
+src/server/
+  routes/              HTTP handlers
+  services/            database-backed domain logic
+  schemas/             Zod request schemas
+  pishock/             PiShock API, broker, login relay, command queue
+  operate-policy.ts    limits, rate limit and hold timers
+  realtime.ts          WebSocket hub
+src/shared/            code used by both sides
+prisma/                schema and migrations
+test/                  server tests
+scripts/ci/            bundle budget and smoke test
+scripts/dev/           manual probes that can send real commands to real devices
+```
+
+</details>
+
+<details>
+<summary><b>API routes</b></summary>
+
+<br>
+
+All routes need a Discord bearer token, except health, version, announcements, cached profile images, the login exchange and the single-use export download. Clients also send their build in `X-Client-Version`, and an outdated build gets a 426.
+
+| Area | Routes |
+| --- | --- |
+| Status | `GET /api/health`, `/api/version`, `/api/announcements`, `/api/broker/status` |
+| Account | `POST /api/auth/discord`, `GET /api/me`, `POST`, `DELETE /api/consent` |
+| PiShock link | `/api/pishock/login/start`, `status`, `confirm`, `cancel`, `POST /api/pishock/session/api-key`, `DELETE /api/pishock/session` |
+| Control | `GET /api/devices`, `POST /api/operate`, `PUT /api/emergency-stop`, `POST /api/pause` |
+| Other people | `POST /api/participants/status`, `POST /api/participants/:targetDiscordUserId/operate` |
+| Activity shares | `GET`, `PUT /api/activity/share`, `/api/activity/settings`, `GET /api/activity/bans`, `PUT /api/activity/bans/:discordUserId` |
+| PiShock shares | `POST`, `PUT /api/shares`, `DELETE /api/shares/:shareId` |
+| Safety tools | `/api/safety/*` |
+| Queue | `/api/queue/*` |
+| Roulette | `POST /api/roulette`, `/api/roulette/:voteId/vote`, `/api/roulette/:voteId/veto` |
+| Logs and history | `GET /api/logs`, `GET`, `PUT /api/logs/privacy`, `GET /api/me/history`, `/api/me/sessions` |
+| Personal data | `/api/me/data`, `/api/me/export`, `/api/me/deletion` |
+| Community | `GET /api/community`, `POST /api/community/join` |
+| Admin | `/api/admin/*` |
+| Realtime | WebSocket at `/api/ws` |
+
+The data model is in [`prisma/schema.prisma`](prisma/schema.prisma).
+
+</details>
+
+### Contributing
+
+Changes must keep or improve consent, limits, logging and E-STOP. Read the safety invariants in [CLAUDE.md](CLAUDE.md) before touching anything near device control, and only test on hardware you own or have consent to use. Run lint, typecheck and both test suites before opening a pull request against `develop`.
+
+Every push to `release` creates a GitHub release and an image. Put `#major`, `#minor` or `#patch` in the commit message to choose the version bump, patch is the default.
 
 ## Troubleshooting
 
-### Common Issues
+| Problem | What to check |
+| --- | --- |
+| Discord says `Invalid Origin` | The UI was built without your `DISCORD_CLIENT_ID`, or you are running an image built for another application. Rebuild |
+| The activity does not load | The URL mapping in Discord, the reverse proxy and `PUBLIC_URL` must all use the same address |
+| The app says the build is outdated | Close the activity and launch it again from Discord |
+| You can use your own device but not a friend's | `DISCORD_BOT_TOKEN` is missing, or proxy auth is on without `DISCORD_PUBLIC_KEY` |
+| PiShock login fails | Start the login again, confirm the right account, and check that the hub is online |
+| A command is refused | Limits, a paused share, a block, a cooldown, the shock budget or an engaged E-STOP |
+| Database errors at startup | Check that Postgres is healthy and can write to its data folder |
+| The image cannot be pulled | Version tags have no `v`: `2.6.0`, not `v2.6.0` |
 
-#### Discord `RPCError: Invalid Origin` / dummy client id
-**Cause**: UI built without a real `VITE_DISCORD_CLIENT_ID`  
-**Solution**: Rebuild with `DISCORD_CLIENT_ID` available to Compose build args, or set the GitHub Actions variable `DISCORD_CLIENT_ID` and republish the image
-
-#### Activity won’t load behind Discord proxy
-**Cause**: HTTPS / URL mapping / `PUBLIC_URL` mismatch  
-**Solution**: Confirm Activity URL, reverse-proxy paths, and `PUBLIC_URL` all match the public origin Discord embeds
-
-#### PiShock link / login fails
-**Cause**: Relay cancelled, account mismatch, or broker unreachable  
-**Solution**: Restart login from the activity, confirm the same PiShock account, check server logs and hub online status
-
-#### Operate rejected / limited
-**Cause**: Activity Limits, device max, pause, ban, or E-STOP  
-**Solution**: Check Activity Limits, share pause state, bans, and whether the owner latched E-STOP
-
-#### Database / migrate errors on boot
-**Cause**: Postgres not ready or volume permissions  
-**Solution**: Wait for the `db` healthcheck; for bind-mounted data dirs ensure the Postgres user can write (official image often runs as uid `70`)
-
-#### GHCR image won’t start
-**Cause**: Missing env vars or wrong image tag  
-**Solution**: Compare `.env` to [`.env.example`](.env.example); set `PISHOCK_IMAGE` to a tag that exists (`:latest`, `:develop`, or a `v*` version tag)
-
-### Useful Commands
 ```bash
-docker compose ps
 docker compose logs -f app
-curl -sS "$PUBLIC_URL/api/health"
 ```
 
----
+For anything else, open an [issue](https://github.com/Xeravax/pishock-discord-activity/issues) or ask on [Discord](https://discord.gg/M6XjdQmb3E). In an emergency, stop using the device and contact local emergency services.
 
-## Contributing
+## License and liability
 
-### Development Guidelines
-- **Safety first**: changes must maintain or improve consent, limits, logging, and E-STOP behavior
-- **No safety bypasses**: do not weaken auth, encryption, or limit enforcement for convenience
-- **Test device control carefully** on hardware you own / have consent to use
-- **Update docs** when APIs or setup steps change
+This project is provided for educational purposes, as is and without warranties. The developers accept no responsibility for harm, injury or misuse. Users are responsible for operating their devices safely and for complying with the laws that apply to them.
 
-### Code Standards
-- TypeScript for client and server
-- Keep Prisma schema and migrations in sync
-- Prefer small, focused changes over drive-by refactors
+<div align="center">
+<sub>
 
----
+[Releases](https://github.com/Xeravax/pishock-discord-activity/releases) | [Changelog](CHANGELOG.md) | [PiShock](https://pishock.com) | [Discord Activities](https://discord.com/developers/docs/activities/overview)
 
-## Legal & Compliance
+Built with the [Discord Embedded App SDK](https://github.com/discord/embedded-app-sdk). The interface is inspired by the official PiShock remote.
 
-### Terms of Service
-See [`TermsOfService.tsx`](src/client/components/TermsOfService.tsx):
-- Educational and consensual adult use only
-- Users must be 18+
-- Explicit consent required from all participants
-- Users assume all risks and responsibility for safe use
-- Must comply with applicable local laws
-
-### Liability Disclaimer
-- Developers assume no responsibility for harm, injury, or misuse
-- Users are solely responsible for safe operation of electrical devices
-- Application provided “as-is” without warranties
-
-### Safety Requirements
-- Always start with lowest intensity settings
-- Establish safe words and emergency procedures
-- Never use with individuals who have medical conditions or contraindicated devices
-- Avoid sensitive body areas and follow PiShock safety guidelines
-- Monitor all participants for consent and comfort
-
-### Data Privacy
-See [`PrivacyPolicy.tsx`](src/client/components/PrivacyPolicy.tsx):
-- Users control linking / unlinking their PiShock session
-- Activity logs exist for safety and accountability
-- No sharing of user data with unauthorized third parties beyond Discord and PiShock as required for operation
-
----
-
-## Support & Resources
-
-### Getting Help
-1. Review this README and [`.env.example`](.env.example)
-2. Check [Troubleshooting](#troubleshooting)
-3. For safety emergencies, stop use immediately and follow local emergency procedures
-4. For technical issues, inspect Compose logs and `/api/health`
-
-### Useful Links
-- [Discord Activities overview](https://discord.com/developers/docs/activities/overview)
-- [Discord Embedded App SDK](https://github.com/discord/embedded-app-sdk)
-- [PiShock](https://pishock.com)
-
-### Community Guidelines
-- Prioritize safety in all discussions and usage
-- Respect consent and privacy
-- Follow responsible disclosure for security issues
-- Keep device control transparent and accountable
-
----
-
-## Quick Start Checklist
-
-- [ ] Discord Application created (18+ Activity)
-- [ ] `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` / bot token available
-- [ ] `.env` filled from `.env.example` (`TOKEN_KEY`, `PUBLIC_URL`, DB, Discord)
-- [ ] Stack running via `docker compose up --build` or `docker-compose.ghcr.yml`
-- [ ] HTTPS reverse proxy pointing at the mapped host port
-- [ ] Discord Activity URL set to `PUBLIC_URL`
-- [ ] UI built/baked with real `DISCORD_CLIENT_ID` (no dummy client id)
-- [ ] Activity launches inside Discord
-- [ ] Safety / consent screens reviewed
-- [ ] PiShock account linked and a device online
-- [ ] Activity Limits set; emergency procedures agreed before first use
-
----
-
-**Remember: Safety is paramount. This application controls electrical devices. Always prioritize user safety, consent, and legal compliance in all usage and development.**
-
----
-
-## License
-
-This project is provided for educational purposes. Users are responsible for ensuring compliance with all applicable laws and regulations in their jurisdiction.
-
-## Acknowledgments
-
-- Powered by Discord’s Embedded App SDK
-- Uses PiShock for device control and account linking
-- UI patterns inspired by the official PiShock remote / control page
+</sub>
+</div>
