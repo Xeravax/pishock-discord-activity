@@ -1,5 +1,18 @@
 # Changelog
 
+## v2.7.0 — 2026-12-28
+
+## What's changed
+
+- #minor Merge pull request #39 from Xeravax/develop (e978a37)
+- Merge pull request #38 from Xeravax/docs/readme-rewrite (b303d79)
+- feat(control): add cross-user restriction to operate route (0d9a0f0)
+- Merge pull request #36 from Xeravax/docs/readme-rewrite (434e9f9)
+- test(client): pin the clock in the global ban screen test (4eff9bd)
+- Rewrite README against the v2.6.0 code, add screenshots (49a7a91)
+
+**Full changelog**: https://github.com/Xeravax/pishock-discord-activity/compare/v2.6.0...v2.7.0
+
 ## v2.6.0 — 2026-11-18
 
 ## What's changed
