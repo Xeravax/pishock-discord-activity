@@ -451,6 +451,16 @@ export const controlRoutes: FastifyPluginAsync<{ env: AppEnv }> = async (app, op
       return { ok: true, via: 'broker', ended: true };
     }
 
+    // Someone else's device: this route has none of the wearer's own gates (same-Activity check,
+    // per-person limits, escalation cap, cooldown, budget, approve-each, queue), so it only ends
+    // holds for them. Everything else goes through POST /api/participants/:id/operate.
+    if (policy.crossUser) {
+      return reply.code(403).send({
+        error: 'This shocker belongs to someone else in the activity. Use Discord Shockers to control it.',
+        code: 'CROSS_USER_ROUTE',
+      });
+    }
+
     // Refuse before hitting PiShock when the site already reports this shocker/share paused.
     if (shockerId != null || shareCode) {
       const pausedByShocker =
