@@ -129,9 +129,36 @@ describe('device-firing code paths', () => {
         'assertWithinCeilings',
         'clampIntensity',
         'clampDurationMs',
+        // The wearer's own rules
+        'getEffectivePersonLimit',
+        'assertPersonAllows',
+        'applyEscalationCap',
+        'admitWearerCommand', // favorites, cooldown, budget, approve-each
+        'getCommandQueueEnabled',
       ]),
       [],
     );
+    const admitted = c.text.indexOf('admitWearerCommand(');
+    assert.ok(admitted < c.text.indexOf('commandQueue.enqueue('));
+    assert.ok(admitted < c.text.indexOf('warnBeforeShock('));
+  });
+
+  it('POST /api/operate only ever sends END to someone else\'s device', () => {
+    const { text } = find('POST', '/api/operate');
+    const refusal = text.search(/if \(policy\.crossUser\) \{\s*return reply\.code\(403\)/);
+    assert.ok(refusal >= 0, 'crossUser refusal not found');
+    // END is handled first, so the refusal can never leave a hold running.
+    assert.ok(text.indexOf("if (operation === 'end')") < refusal);
+
+    const sends = [
+      ...text.matchAll(/\b(publishOperate|operateById|operateByShare|warnBeforeShock)\s*\(|\bcommandQueue\.enqueue\s*\(/g),
+    ];
+    const early = sends.filter((m) => m.index < refusal);
+    assert.equal(early.length, 1, 'only the END publish may come before the crossUser refusal');
+    const end = text.slice(early[0]!.index, text.indexOf('});', early[0]!.index));
+    assert.match(end, /operation: 'e'/);
+    assert.match(end, /end: true/);
+    assert.ok(sends.length > early.length, 'expected device commands after the refusal');
   });
 
   it('PUT /api/emergency-stop requires an authenticated session and ownership check', () => {
