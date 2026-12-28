@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GlobalBanScreen } from './GlobalBanScreen';
 
 const ban = {
@@ -11,6 +11,14 @@ const ban = {
 };
 
 describe('GlobalBanScreen', () => {
+  // Pin the clock inside the ban period, or the fixture's ban counts as ended.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T10:00:00.000Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('documents the ban reason, length, reference and data rights', () => {
     render(<GlobalBanScreen ban={ban} token="tok" displayName="Alex" />);
 

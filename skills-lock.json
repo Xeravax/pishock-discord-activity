@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "ultimate-readme": {
+      "commit": "0f38eb7a8c26679fe5ed0eb1eee11d099af927d4",
+      "computedHash": "fbe856df7f6269410cfd6260a4044df9f80d18ad1c885dfab546f221aca27c1a",
+      "skillPath": "plugin/skills/ultimate-readme/SKILL.md",
+      "source": "maximjsx/ultimate-readme-skill",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
